@@ -1,11 +1,20 @@
 from pydantic_ai import Agent, RunContext
+from pydantic_ai.models.google import GoogleModel
+from pydantic_ai.providers.google import GoogleProvider
+
+from lathe.config.settings import settings
 
 
 def main() -> None:
     print("Hello from lathe!")
 
+    model = GoogleModel(
+        settings.gemini_model,
+        provider=GoogleProvider(api_key=settings.gemini_api_key.get_secret_value()),
+    )
+
     roulette_agent = Agent(
-        "openai:gpt-6.1-sol",
+        model=model,
         deps_type=int,
         output_type=bool,
         instructions=(
@@ -21,4 +30,4 @@ def main() -> None:
 
     success_number = 18
     result = roulette_agent.run_sync("Put my money on square eighteen", deps=success_number)
-    print(result.output)
+    print("result: ", result.output)

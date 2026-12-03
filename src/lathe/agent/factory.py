@@ -1,0 +1,125 @@
+"""Build the ``decode`` Pydantic AI agent on the configured **LLM Provider**.
+
+The factory owns the Provider Seam: :func:`_build_model` branches on ``settings.llm_provider``
+(``gemini`` / ``openrouter`` / ``modal``); everything else in :func:`build_agent` is
+provider-agnostic, and the loop owns all runtime behaviour. Tools come from the flat
+:mod:`decode.tools.registry` (the single source of truth); ``output_type=[str,
+DeferredToolRequests]`` wires the permission gate's deferred-tool seam.
+See ADR-0002 §1-2 and ADR-0005 (provider construction facts live on :func:`_build_model`).
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Literal
+
+from pydantic_ai import Agent, DeferredToolRequests
+from pydantic_ai.agent import AgentRetries
+from pydantic_ai.models import Model
+from pydantic_ai.models.google import GoogleModel
+from pydantic_ai.providers.google import GoogleProvider
+
+from lathe.agent.deps import AgentDeps
+from lathe.config.settings import settings
+
+# from lathe.memory.service import assemble_memory
+# from lathe.skills.catalog import assemble_skills_catalog
+# from lathe.tools.agent import set_main_agent
+# from lathe.tools.registry import register_tools
+
+logger = logging.getLogger(__name__)
+
+# Static base system prompt; memory-file injection is layered on top by the instructions hook.
+_BASE_INSTRUCTIONS = (
+    "You are Lathe, a terminal coding agent that helps a developer in their working "
+    "directory. You are concise and precise: answer directly, prefer running the work over "
+    "describing it, and never invent file contents or command output you have not seen. "
+    "When you do not have a tool for something yet, say so plainly rather than pretending."
+)
+
+
+def build_agent(*, model: str | None = None) -> Agent[AgentDeps, str | DeferredToolRequests]:
+    """Construct the agent on the configured LLM Provider + register the flat tools (ADR-0002 §1-3,7).
+
+    One build for every caller — the REPL and the headless runner alike (ADR-0019 §1). The provider
+    key always comes from ``Settings`` (ADR-0015 §4). ``model`` is the Model Override: it overrides
+    only the active provider's model id, never the provider.
+    """
+    built_model = _build_model(model=model)
+    agent: Agent[AgentDeps, str | DeferredToolRequests] = Agent(
+        built_model,
+        deps_type=AgentDeps,
+        output_type=[str, DeferredToolRequests],
+        # Per-category retry budgets, one dict since pydantic-ai 2.x (``AgentRetries``):
+        # - output: Gemini 2.5 sometimes returns empty/thinking-only turns after a tool call; the
+        #   default budget of 1 then aborts real multi-turn runs. Give it a few attempts.
+        # - tools: tools coach the model with ModelRetry (edit "old_string not found", grep "no
+        #   matches"); the default per-tool budget of 1 turns the SECOND consecutive nag into
+        #   UnexpectedModelBehavior, killing the whole turn. The counter only resets when the tool
+        #   *succeeds* — a re-read between two mis-aimed edits doesn't help — so give real headroom.
+        retries=AgentRetries(output=3, tools=5),
+    )
+    # register_tools(agent)
+    # _register_instructions(agent)
+    # Subagent-spawn seam (ADR-0013 §6): the ``agent`` tool re-enters this Agent for every Explore
+    # child, reusing its model + client; one ``agent.override(model=…)`` covers parent + children.
+    # set_main_agent(agent)
+    logger.debug("built agent on llm_provider=%s", settings.llm_provider)
+    return agent
+
+
+def _build_model(*, model: str | None = None) -> Model:
+    """Build the Pydantic AI model for ``settings.llm_provider`` — the Provider Seam (ADR-0005 §3-5).
+
+    ``model`` is the optional Model Override: ``model or settings.<provider>_model`` per branch —
+    never the provider branch or the auth/key path; no cross-provider swap. Branch facts verified
+    against the installed SDKs: ``gemini`` uses the Generative-Language API-key path and never passes
+    ``vertexai=`` (its deprecation warning would fail under ``filterwarnings=["error"]``);
+    ``openrouter`` / ``modal`` both ride ``OpenAIChatModel``, modal over a bespoke ``AsyncOpenAI``
+    client for its per-user ``base_url`` + dual-header proxy-token auth (both-or-neither enforced
+    upstream by the cli guard). ``gemini`` / ``openrouter`` source their key from ``Settings`` through
+    :func:`_provider_api_key` (ADR-0015 §4); modal is deliberately not on it (a header surface, not a
+    single api_key). The trailing :class:`ValueError` is defensive — the settings ``Literal`` blocks
+    it upstream.
+    """
+    provider = settings.llm_provider
+    if provider == "gemini":
+        return GoogleModel(
+            model or settings.gemini_model,
+            provider=GoogleProvider(api_key=_provider_api_key("gemini")),
+        )
+    # if provider == "openrouter":
+    #     return OpenAIChatModel(
+    #         model or settings.openrouter_model,
+    #         provider=OpenRouterProvider(api_key=_provider_api_key("openrouter")),
+    #     )
+    # if provider == "modal":
+    #     base_url = f"{settings.modal_endpoint_url}/v1"
+    #     token_id = settings.modal_proxy_token_id.get_secret_value()
+    #     token_secret = settings.modal_proxy_token_secret.get_secret_value()
+    #     if token_id and token_secret:
+    #         # Authenticated endpoint: dual Modal-Key / Modal-Secret proxy headers (not Bearer).
+    #         client = AsyncOpenAI(
+    #             base_url=base_url,
+    #             api_key=token_secret,  # non-empty; the OpenAI client requires it
+    #             default_headers={"Modal-Key": token_id, "Modal-Secret": token_secret},
+    #         )
+    #     else:
+    #         # --unauthenticated endpoint: no Modal headers; placeholder api_key (SDK needs non-empty).
+    #         client = AsyncOpenAI(base_url=base_url, api_key="EMPTY")
+    #     return OpenAIChatModel(
+    #         model or settings.modal_endpoint_model,
+    #         provider=OpenAIProvider(openai_client=client),
+    #         profile=_modal_profile,
+    #     )
+    raise ValueError(f"unsupported llm_provider: {provider!r}")
+
+
+def _provider_api_key(provider: Literal["gemini", "openrouter"]) -> str:
+    """Read the provider API key from ``Settings`` — the single source of truth (ADR-0021).
+
+    Whichever store feeds the chain (``.env`` on a laptop, a Modal Secret in a container) hydrates
+    the ``SecretStr``; the key never comes from anywhere else, headless or interactively.
+    """
+    secret = settings.gemini_api_key if provider == "gemini" else settings.openrouter_api_key
+    return secret.get_secret_value()

@@ -32,6 +32,10 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
         """
         full_path = _resolve_in_cwd(ctx.deps.cwd, path)
 
+        if full_path.is_dir():
+            raise ModelRetry(
+                f"{path} is a directory, not a file. Pass the path of a file inside it."
+            )
         if not full_path.is_file():
             raise ModelRetry(f"File not found: {path}")
 

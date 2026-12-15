@@ -28,7 +28,9 @@ async def run_iteratively(prompt: str) -> None:
 
     async with agent.iter(prompt, deps=deps) as run:
         # The iterator runs each node; this body only observes it (nodes arrive BEFORE they run).
-        async for node in run:
+        node = run.next_node
+
+        while not isinstance(node, End):
             match node:
                 case UserPromptNode():
                     print(f"-> user prompt: {node.user_prompt}")
@@ -38,8 +40,11 @@ async def run_iteratively(prompt: str) -> None:
                 case CallToolsNode():
                     for part in node.model_response.parts:
                         print(f"<- response: {_describe_response_part(part)}")
-                case End():
-                    print(f"OK end: {node.data.output}")
+
+            node = await run.next(node)
+        # end node is outside of the loop now
+        if isinstance(node, End):
+            print(f"OK end: {node.data.output}")
 
         print(f"  model requests: {run.usage.requests}")
 

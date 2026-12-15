@@ -27,7 +27,8 @@ async def run_iteratively(prompt: str) -> None:
     agent = build_agent()
 
     async with agent.iter(prompt, deps=deps) as run:
-        # The iterator runs each node; this body only observes it (nodes arrive BEFORE they run).
+        # We drive the graph ourselves: each node is inspected BEFORE it runs, and the line before
+        # `run.next(node)` is the boundary where the harness can stop or change course.
         node = run.next_node
 
         while not isinstance(node, End):
@@ -41,8 +42,10 @@ async def run_iteratively(prompt: str) -> None:
                     for part in node.model_response.parts:
                         print(f"<- response: {_describe_response_part(part)}")
 
+            # Runs the node (model call or tool execution) and returns the one that follows it.
             node = await run.next(node)
-        # end node is outside of the loop now
+
+        # The loop only exits on End, which carries the final output.
         if isinstance(node, End):
             print(f"OK end: {node.data.output}")
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-from pydantic_ai import Agent, DeferredToolRequests
+from pydantic_ai import Agent, DeferredToolRequests, RunContext
 from pydantic_ai.agent import AgentRetries
 from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModel
@@ -60,7 +60,7 @@ def build_agent(*, model: str | None = None) -> Agent[AgentDeps, str | DeferredT
         retries=AgentRetries(output=3, tools=5),
     )
     # register_tools(agent)
-    # _register_instructions(agent)
+    _register_instructions(agent)
     # Subagent-spawn seam (ADR-0013 §6): the ``agent`` tool re-enters this Agent for every Explore
     # child, reusing its model + client; one ``agent.override(model=…)`` covers parent + children.
     # set_main_agent(agent)
@@ -123,3 +123,17 @@ def _provider_api_key(provider: Literal["gemini", "openrouter"]) -> str:
     """
     secret = settings.gemini_api_key if provider == "gemini" else settings.openrouter_api_key
     return secret.get_secret_value()
+
+
+def _register_instructions(agent: Agent[AgentDeps, str | DeferredToolRequests]):
+    # agent.instructions = _BASE_INSTRUCTIONS
+
+    @agent.instructions
+    def assemble_instructions(ctx: RunContext[AgentDeps]) -> str:
+        parts = (
+            _BASE_INSTRUCTIONS,
+            # ctx.deps.active_agent.prompt,
+            # assemble_memory(harness_home),
+            # assemble_skills_catalog(harness_home),
+        )
+        return "\n\n".join(part for part in parts if part)

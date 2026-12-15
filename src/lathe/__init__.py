@@ -6,5 +6,5 @@ def main() -> None:
 
     agent = build_agent()
 
-    result = agent.run_sync("Ping")
+    result = agent.run_sync("Who are you")
     print("result: ", result.output)

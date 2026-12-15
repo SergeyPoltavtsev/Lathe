@@ -20,7 +20,7 @@ decision channel without importing the harness or the TUI.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 # from decode.entities import events
@@ -83,17 +83,17 @@ class AgentDeps:
     # task_store: list[Task] = field(default_factory=list)
     # active_agent: AgentDef = field(default_factory=_default_active_agent)
     # The Ctrl+O Verbose Mode toggle; the TUI keybind mutates it live, the ``agent`` tool reads it.
-    verbose: VerboseFlag = field(default_factory=VerboseFlag)
+    # verbose: VerboseFlag = field(default_factory=VerboseFlag)
     # Harness-Home artifact root (ADR-0012 §6); ``None`` defaults to ``cwd`` in __post_init__.
-    harness_home: Path | None = None
+    # harness_home: Path | None = None
     # The compaction window resolved for THIS run's model (task 123) — the Model Override included,
     # which process-scoped ``Settings`` structurally cannot see. ``None`` means "not resolved here";
     # readers fall back to ``settings.compaction_context_window_tokens``. Deliberately NOT resolved
     # in ``__post_init__``: that would fire a provider probe on every ``AgentDeps()`` ever built,
     # tests included. The entrypoints that know the run's model resolve it and pass it in.
-    context_window_tokens: int | None = None
+    # context_window_tokens: int | None = None
 
-    def __post_init__(self) -> None:
-        """Default ``harness_home`` to ``cwd`` when unset — the back-compat equal-roots case (§6)."""
-        if self.harness_home is None:
-            self.harness_home = self.cwd
+    # def __post_init__(self) -> None:
+    #     """Default ``harness_home`` to ``cwd`` when unset — the back-compat equal-roots case (§6)."""
+    #     if self.harness_home is None:
+    #         self.harness_home = self.cwd

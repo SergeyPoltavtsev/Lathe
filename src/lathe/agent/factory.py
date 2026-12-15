@@ -1,9 +1,9 @@
-"""Build the ``decode`` Pydantic AI agent on the configured **LLM Provider**.
+"""Build the Pydantic AI agent on the configured **LLM Provider**.
 
 The factory owns the Provider Seam: :func:`_build_model` branches on ``settings.llm_provider``
 (``gemini`` / ``openrouter`` / ``modal``); everything else in :func:`build_agent` is
 provider-agnostic, and the loop owns all runtime behaviour. Tools come from the flat
-:mod:`decode.tools.registry` (the single source of truth); ``output_type=[str,
+:mod:`lathe.tools.registry` (the single source of truth); ``output_type=[str,
 DeferredToolRequests]`` wires the permission gate's deferred-tool seam.
 See ADR-0002 §1-2 and ADR-0005 (provider construction facts live on :func:`_build_model`).
 """
@@ -21,6 +21,7 @@ from pydantic_ai.providers.google import GoogleProvider
 
 from lathe.agent.deps import AgentDeps
 from lathe.config.settings import settings
+from lathe.tools.files import register_tools
 
 # from lathe.memory.service import assemble_memory
 # from lathe.skills.catalog import assemble_skills_catalog
@@ -59,7 +60,7 @@ def build_agent(*, model: str | None = None) -> Agent[AgentDeps, str | DeferredT
         #   *succeeds* — a re-read between two mis-aimed edits doesn't help — so give real headroom.
         retries=AgentRetries(output=3, tools=5),
     )
-    # register_tools(agent)
+    register_tools(agent)
     _register_instructions(agent)
     # Subagent-spawn seam (ADR-0013 §6): the ``agent`` tool re-enters this Agent for every Explore
     # child, reusing its model + client; one ``agent.override(model=…)`` covers parent + children.

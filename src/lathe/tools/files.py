@@ -24,11 +24,6 @@ def _resolve_in_cwd(cwd: Path, path: Path | str) -> Path:
 def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
 
     @agent.tool
-    def read_cwd(ctx: RunContext[AgentDeps]) -> str:
-        """Get the player's name."""
-        return str(ctx.deps.cwd)
-
-    @agent.tool
     def read_file(ctx: RunContext[AgentDeps], path: Path) -> str:
         """Read a text file and return its contents.
 

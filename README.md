@@ -1,4 +1,4 @@
-s**How to run from Zed:**
+**How to run from Zed:**
 
 ```
 F5 -> Run -> 'Lathe: run'

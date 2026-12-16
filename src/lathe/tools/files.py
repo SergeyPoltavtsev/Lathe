@@ -39,8 +39,11 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
     ) -> str:
         """Read a text file and return its contents, up to 2000 lines per call.
 
+        If the file is longer, the result starts with a note giving the line range returned
+        and the offset to continue from. Use glob first if you don't know the exact path.
+
         Args:
-            path: Path to the file, relative to the project's working directory.
+            path: Path to the file, relative to the working directory (e.g. 'src/app/main.py').
             offset: Line number to start reading from (1 = first line).
             limit: Maximum number of lines to return (at most 2000).
         """
@@ -80,10 +83,16 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
 
     @agent.tool
     def glob(ctx: RunContext[AgentDeps], pattern: str) -> str:
-        """Return a possibly empty list of path names that match pathname, which must be a string containing a path specification
+        """Find files and directories by glob pattern. Use this to discover paths before reading.
+
+        Returns matching paths relative to the working directory, one per line, sorted by name,
+        at most 100 (a note says when there are more). Names starting with '.' are skipped
+        unless the pattern names them explicitly.
 
         Args:
-            pattern: Path to the file, relative to the project's working directory.
+            pattern: Glob pattern relative to the working directory. '*' matches within one
+                directory level, '**' matches any number of levels. Examples: '*' (top level),
+                'src/*' (one directory), '**/*.py' (all Python files), 'src/**/test_*.py'.
         """
         cwd = ctx.deps.cwd
 

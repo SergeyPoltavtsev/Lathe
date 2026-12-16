@@ -85,9 +85,9 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
     def glob(ctx: RunContext[AgentDeps], pattern: str) -> str:
         """Find files and directories by glob pattern. Use this to discover paths before reading.
 
-        Returns matching paths relative to the working directory, one per line, sorted by name,
-        at most 100 (a note says when there are more). Names starting with '.' are skipped
-        unless the pattern names them explicitly.
+        Returns matching paths relative to the working directory, one per line, shallowest
+        first, then by name, at most 100 (a note says when there are more). Names starting
+        with '.' are skipped unless the pattern names them explicitly.
 
         Args:
             pattern: Glob pattern relative to the working directory. '*' matches within one
@@ -106,10 +106,15 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
             )
 
         # A symlink inside cwd can still point outside it: check where each match really is.
+        # Shallowest first, then by name: if the list gets cut off, the model still sees the
+        # top-level layout instead of 100 lines from deep inside one subdirectory.
         matches = sorted(
-            Path(match).as_posix()
-            for match in globlib.glob(pattern, root_dir=cwd, recursive=True)
-            if (cwd / match).resolve().is_relative_to(cwd)
+            (
+                Path(match).as_posix()
+                for match in globlib.glob(pattern, root_dir=cwd, recursive=True)
+                if (cwd / match).resolve().is_relative_to(cwd)
+            ),
+            key=lambda match: (match.count("/"), match),
         )
         if not matches:
             return f"No files match {pattern!r}."
@@ -117,8 +122,10 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
         if len(matches) > MAX_GLOB_RESULTS:
             # Note goes first so the model can't miss that the list is incomplete.
             note = (
-                f"Showing the first {MAX_GLOB_RESULTS} of {len(matches)} matches (sorted by name). "
-                "Use a narrower pattern, e.g. a subdirectory or a file extension."
+                f"Showing the first {MAX_GLOB_RESULTS} of {len(matches)} matches "
+                "(shallowest first). The rest are not shown: do not assume what they are. "
+                "If you need them, call glob again with a narrower pattern, "
+                "e.g. a subdirectory or a file extension."
             )
             return "\n".join([note, *matches[:MAX_GLOB_RESULTS]])
 

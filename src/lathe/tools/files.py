@@ -1,4 +1,4 @@
-import glob
+import glob as globlib
 from pathlib import Path
 
 from pydantic_ai import Agent, DeferredToolRequests, ModelRetry, RunContext
@@ -8,7 +8,7 @@ from lathe.agent.deps import AgentDeps
 # Every tool result is re-sent on each later request in the run, so keep listings small.
 # Paths are bounded in length, so a line cap also bounds the size (~100 chars x 100 lines).
 MAX_GLOB_RESULTS = 100
-# Default and maximum number of lines read_file returns in one call.
+# Default and maximum number of lines read returns in one call.
 MAX_READ_LINES = 2000
 
 
@@ -31,7 +31,7 @@ def _resolve_in_cwd(cwd: Path, path: Path | str) -> Path:
 def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
 
     @agent.tool
-    def read_file(
+    def read(
         ctx: RunContext[AgentDeps],
         path: Path,
         offset: int = 1,
@@ -47,9 +47,7 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
         full_path = _resolve_in_cwd(ctx.deps.cwd, path)
 
         if full_path.is_dir():
-            raise ModelRetry(
-                f"{path} is a directory, not a file. Use glob_files to list its contents."
-            )
+            raise ModelRetry(f"{path} is a directory, not a file. Use glob to list its contents.")
 
         if not full_path.is_file():
             raise ModelRetry(f"File not found: {path}")
@@ -81,7 +79,7 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
         return f"{note}]\n{content}"
 
     @agent.tool
-    def glob_files(ctx: RunContext[AgentDeps], pattern: str) -> str:
+    def glob(ctx: RunContext[AgentDeps], pattern: str) -> str:
         """Return a possibly empty list of path names that match pathname, which must be a string containing a path specification
 
         Args:
@@ -101,7 +99,7 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
         # A symlink inside cwd can still point outside it: check where each match really is.
         matches = sorted(
             Path(match).as_posix()
-            for match in glob.glob(pattern, root_dir=cwd, recursive=True)
+            for match in globlib.glob(pattern, root_dir=cwd, recursive=True)
             if (cwd / match).resolve().is_relative_to(cwd)
         )
         if not matches:

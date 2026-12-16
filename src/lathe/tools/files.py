@@ -1,3 +1,4 @@
+import glob
 from pathlib import Path
 
 from pydantic_ai import Agent, DeferredToolRequests, ModelRetry, RunContext
@@ -34,10 +35,39 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
 
         if full_path.is_dir():
             raise ModelRetry(
-                f"{path} is a directory, not a file. Pass the path of a file inside it."
+                f"{path} is a directory, not a file. Use glob_files to list its contents."
             )
+
         if not full_path.is_file():
             raise ModelRetry(f"File not found: {path}")
 
         with full_path.open(encoding="utf-8") as f:
             return f.read()
+
+    @agent.tool
+    def glob_files(ctx: RunContext[AgentDeps], pattern: str) -> str:
+        """Return a possibly empty list of path names that match pathname, which must be a string containing a path specification
+
+        Args:
+            pattern: Path to the file, relative to the project's working directory.
+        """
+        cwd = ctx.deps.cwd
+
+        # root_dir only sets where the search starts: an anchored pattern ("C:/x", "/x")
+        # ignores it and ".." walks out of it, so refuse both before searching.
+        pattern_path = Path(pattern)
+        if pattern_path.anchor or ".." in pattern_path.parts:
+            raise ModelRetry(
+                f"Pattern escapes the working directory: {pattern}. "
+                "Use a relative pattern without '..'."
+            )
+
+        # A symlink inside cwd can still point outside it: check where each match really is.
+        matches = sorted(
+            Path(match).as_posix()
+            for match in glob.glob(pattern, root_dir=cwd, recursive=True)
+            if (cwd / match).resolve().is_relative_to(cwd)
+        )
+        if not matches:
+            return f"No files match {pattern!r}."
+        return "\n".join(matches)

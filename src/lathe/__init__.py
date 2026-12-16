@@ -18,7 +18,7 @@ from lathe.agent.factory import build_agent
 
 
 def main() -> None:
-    asyncio.run(main=run_iteratively("Read src"))
+    asyncio.run(run_iteratively("read src"))
 
 
 async def run_iteratively(prompt: str) -> None:

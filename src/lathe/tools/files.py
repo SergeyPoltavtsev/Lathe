@@ -5,6 +5,10 @@ from pydantic_ai import Agent, DeferredToolRequests, ModelRetry, RunContext
 
 from lathe.agent.deps import AgentDeps
 
+# Every tool result is re-sent on each later request in the run, so keep listings small.
+# Paths are bounded in length, so a line cap also bounds the size (~100 chars x 100 lines).
+MAX_GLOB_RESULTS = 100
+
 
 def _resolve_in_cwd(cwd: Path, path: Path | str) -> Path:
     """Resolve a model-supplied path against ``cwd`` and refuse anything that lands outside it.
@@ -70,4 +74,13 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
         )
         if not matches:
             return f"No files match {pattern!r}."
+
+        if len(matches) > MAX_GLOB_RESULTS:
+            # Note goes first so the model can't miss that the list is incomplete.
+            note = (
+                f"Showing the first {MAX_GLOB_RESULTS} of {len(matches)} matches (sorted by name). "
+                "Use a narrower pattern, e.g. a subdirectory or a file extension."
+            )
+            return "\n".join([note, *matches[:MAX_GLOB_RESULTS]])
+
         return "\n".join(matches)

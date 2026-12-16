@@ -8,6 +8,8 @@ from lathe.agent.deps import AgentDeps
 # Every tool result is re-sent on each later request in the run, so keep listings small.
 # Paths are bounded in length, so a line cap also bounds the size (~100 chars x 100 lines).
 MAX_GLOB_RESULTS = 100
+# Default and maximum number of lines read_file returns in one call.
+MAX_READ_LINES = 2000
 
 
 def _resolve_in_cwd(cwd: Path, path: Path | str) -> Path:
@@ -29,11 +31,18 @@ def _resolve_in_cwd(cwd: Path, path: Path | str) -> Path:
 def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
 
     @agent.tool
-    def read_file(ctx: RunContext[AgentDeps], path: Path) -> str:
-        """Read a text file and return its contents.
+    def read_file(
+        ctx: RunContext[AgentDeps],
+        path: Path,
+        offset: int = 1,
+        limit: int = MAX_READ_LINES,
+    ) -> str:
+        """Read a text file and return its contents, up to 2000 lines per call.
 
         Args:
             path: Path to the file, relative to the project's working directory.
+            offset: Line number to start reading from (1 = first line).
+            limit: Maximum number of lines to return (at most 2000).
         """
         full_path = _resolve_in_cwd(ctx.deps.cwd, path)
 
@@ -45,8 +54,31 @@ def register_tools(agent: Agent[AgentDeps, str | DeferredToolRequests]):
         if not full_path.is_file():
             raise ModelRetry(f"File not found: {path}")
 
+        if offset < 1 or limit < 1:
+            raise ModelRetry("offset and limit must both be 1 or greater.")
+        limit = min(limit, MAX_READ_LINES)
+
         with full_path.open(encoding="utf-8") as f:
-            return f.read()
+            lines = f.readlines()
+
+        total = len(lines)
+        if total == 0:
+            return f"{path} is empty."
+        if offset > total:
+            raise ModelRetry(f"offset {offset} is past the end of {path}, which has {total} lines.")
+
+        # offset is 1-based for the model; slicing is 0-based.
+        end = min(offset - 1 + limit, total)
+        content = "".join(lines[offset - 1 : end])
+
+        if offset == 1 and end == total:
+            return content
+
+        # Partial read: say which slice this is and how to get the rest.
+        note = f"[Lines {offset}-{end} of {total}."
+        if end < total:
+            note += f" Call again with offset={end + 1} to continue."
+        return f"{note}]\n{content}"
 
     @agent.tool
     def glob_files(ctx: RunContext[AgentDeps], pattern: str) -> str:
